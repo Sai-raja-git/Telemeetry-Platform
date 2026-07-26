@@ -1,0 +1,27 @@
+version: "3.9"
+
+services:
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGO_URI=mongodb://mongo:27017
+    depends_on:
+      - mongo
+
+  device:
+    build: ./device
+    depends_on:
+      - backend
+    command: ["--url", "http://backend:8000", "--device-id", "sim-device-1", "--interval", "5", "--count", "0"]
+
+volumes:
+  mongo-data:
