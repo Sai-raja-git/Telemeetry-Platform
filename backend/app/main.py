@@ -22,6 +22,13 @@ logging.basicConfig(
 logger = logging.getLogger("telemetry")
 
 app = FastAPI(title="Device Telemetry and Alerting Platform")
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Storage backend is selected via env var so tests / local dev can use
 # the in-memory store, and Docker/prod can point at real MongoDB.
