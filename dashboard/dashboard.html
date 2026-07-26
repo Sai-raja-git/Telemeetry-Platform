@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Telemetry Dashboard</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #f4f5f7;
+    color: #1a1a1a;
+    margin: 0;
+    padding: 24px;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #666; font-size: 13px; margin-bottom: 20px; }
+  .config {
+    display: flex; gap: 8px; align-items: center; margin-bottom: 20px;
+  }
+  .config input {
+    padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; width: 220px;
+  }
+  .config button {
+    padding: 6px 14px; border: none; border-radius: 6px; background: #2563eb; color: white;
+    font-size: 13px; cursor: pointer;
+  }
+  .status-line { font-size: 12px; color: #888; margin-bottom: 16px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: white;
+    border-radius: 10px;
+    padding: 16px 18px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    border-left: 4px solid #ccc;
+  }
+  .card.has-critical { border-left-color: #dc2626; }
+  .card.has-warning { border-left-color: #d97706; }
+  .card.ok { border-left-color: #16a34a; }
+  .device-id { font-weight: 600; font-size: 15px; margin-bottom: 10px; }
+  .metrics { display: flex; gap: 16px; margin-bottom: 12px; }
+  .metric { flex: 1; }
+  .metric-label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.03em; }
+  .metric-value { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .metric-value.bad { color: #dc2626; }
+  .timestamp { font-size: 11px; color: #999; margin-bottom: 10px; }
+  .alerts { border-top: 1px solid #eee; padding-top: 10px; }
+  .alert-row {
+    display: flex; align-items: flex-start; gap: 6px; font-size: 12px;
+    padding: 4px 0; color: #444;
+  }
+  .alert-row.critical { color: #b91c1c; }
+  .alert-row.warning { color: #92400e; }
+  .badge {
+    font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+    text-transform: uppercase; flex-shrink: 0;
+  }
+  .badge.critical { background: #fee2e2; color: #b91c1c; }
+  .badge.warning { background: #fef3c7; color: #92400e; }
+  .no-alerts { font-size: 12px; color: #16a34a; }
+  .empty { color: #888; font-size: 14px; padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+
+<h1>Device Telemetry Dashboard</h1>
+<div class="sub">Live status for all devices reporting to the backend</div>
+
+<div class="config">
+  <label for="base-url" style="font-size:13px;color:#555;">Backend URL:</label>
+  <input id="base-url" value="http://localhost:8000">
+  <button onclick="refresh()">Refresh now</button>
+</div>
+<div class="status-line" id="status-line">Loading...</div>
+
+<div class="grid" id="grid"></div>
+
+<script>
+const REFRESH_MS = 4000;
+let timer = null;
+
+async function fetchJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
+  return res.json();
+}
+
+function alertRow(alert) {
+  const cls = alert.severity === 'critical' ? 'critical' : 'warning';
+  return `<div class="alert-row ${cls}">
+    <span class="badge ${cls}">${alert.severity}</span>
+    <span>${alert.message}</span>
+  </div>`;
+}
+
+function renderCard(deviceId, status) {
+  const r = status.last_reading;
+  const alerts = status.active_alerts || [];
+  const hasCritical = alerts.some(a => a.severity === 'critical');
+  const hasWarning = alerts.some(a => a.severity === 'warning');
+  const cardClass = hasCritical ? 'has-critical' : (hasWarning ? 'has-warning' : 'ok');
+
+  const tempBad = r.temperature_c >= 80;
+  const battBad = r.battery_percent <= 15;
+  const cpuBad = r.cpu_percent >= 90;
+
+  const alertsHtml = alerts.length
+    ? alerts.slice(0, 5).map(alertRow).join('')
+    : '<div class="no-alerts">No active alerts</div>';
+
+  const moreCount = alerts.length > 5 ? `<div style="font-size:11px;color:#999;margin-top:4px;">+${alerts.length - 5} more</div>` : '';
+
+  return `
+    <div class="card ${cardClass}">
+      <div class="device-id">${deviceId}</div>
+      <div class="timestamp">Last reading: ${new Date(r.timestamp).toLocaleTimeString()}</div>
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-label">Temp</div>
+          <div class="metric-value ${tempBad ? 'bad' : ''}">${r.temperature_c.toFixed(1)}°C</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">CPU</div>
+          <div class="metric-value ${cpuBad ? 'bad' : ''}">${r.cpu_percent.toFixed(0)}%</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Battery</div>
+          <div class="metric-value ${battBad ? 'bad' : ''}">${r.battery_percent.toFixed(0)}%</div>
+        </div>
+      </div>
+      <div class="alerts">
+        ${alertsHtml}
+        ${moreCount}
+      </div>
+    </div>
+  `;
+}
+
+async function refresh() {
+  const baseUrl = document.getElementById('base-url').value.replace(/\/$/, '');
+  const grid = document.getElementById('grid');
+  const statusLine = document.getElementById('status-line');
+
+  try {
+    const { device_ids } = await fetchJSON(`${baseUrl}/devices`);
+
+    if (!device_ids || device_ids.length === 0) {
+      grid.innerHTML = '<div class="empty">No devices have reported yet.</div>';
+      statusLine.textContent = `Connected to ${baseUrl} — waiting for data...`;
+      return;
+    }
+
+    const statuses = await Promise.all(
+      device_ids.map(id => fetchJSON(`${baseUrl}/devices/${id}/status`).then(s => ({ id, s })))
+    );
+
+    grid.innerHTML = statuses.map(({ id, s }) => renderCard(id, s)).join('');
+    statusLine.textContent = `Connected to ${baseUrl} — ${device_ids.length} device(s) — updated ${new Date().toLocaleTimeString()}`;
+  } catch (err) {
+    statusLine.textContent = `Could not reach ${baseUrl} (${err.message}). Is docker compose running?`;
+  }
+}
+
+function startPolling() {
+  if (timer) clearInterval(timer);
+  refresh();
+  timer = setInterval(refresh, REFRESH_MS);
+}
+
+startPolling();
+</script>
+
+</body>
+</html>
